@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cartografía GEE – SIGETI</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, sans-serif;
+      background: #5c5c61;
+      color: #eee;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      padding: 10px 16px;
+      background: #ababab;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      border-bottom: 1px solid #c0c0c0;
+    }
+
+    header h1 {
+      font-size: 1rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-left: auto;
+    }
+
+    .controls label {
+      font-size: 0.85rem;
+      color: #aaa;
+    }
+
+    .controls select {
+      background: #758675;
+      color: #eee;
+      border: 1px solid #263026;
+      border-radius: 4px;
+      padding: 4px 8px;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+
+    .controls select:focus {
+      outline: none;
+      border-color: #263026;
+    }
+
+    #status {
+      font-size: 0.8rem;
+      color: #263026;
+      min-width: 140px;
+      text-align: right;
+    }
+
+    #map {
+      flex: 1;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>Capas GEE</h1>
+    <div class="controls">
+      <label for="bandSelect">Variable:</label>
+      <select id="bandSelect">
+        <option value="tmmx">Temp. máx (tmmx)</option>
+        <option value="tmmn">Temp. mín (tmmn)</option>
+        <option value="pdsi">Sequía (pdsi)</option>
+        <option value="ro">Escorrentía (ro)</option>
+      </select>
+      <label for="yearSelect">Año:</label>
+      <select id="yearSelect"></select>
+      <span id="status">Cargando fechas…</span>
+    </div>
+  </header>
+
+  <div id="map"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const API = "http://localhost:5000/api/earth-engine";
+
+    // Dark basemap from CartoDB
+    const map = L.map("map", {
+      center: [4.732, -74.095],
+      zoom: 7,
+    });
+
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+      attribution: '&copy; <a href="https://carto.com/">CARTO</a>',
+      subdomains: "abcd",
+      maxZoom: 19,
+    }).addTo(map);
+
+    let geeLayer = null; // holds the current GEE tile layer so it can be removed on update
+
+    let datesData = []; // [year, ...] fetched once from /api/earth-engine/dates
+
+    // Fetch available years from the server and populate the year dropdown
+    async function initDates() {
+      const status = document.getElementById("status");
+      try {
+        const res = await fetch(`${API}/dates`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        datesData = await res.json();
+
+        const yearSel = document.getElementById("yearSelect");
+        yearSel.innerHTML = datesData.map(y => `<option value="${y}">${y}</option>`).join("");
+        yearSel.value = datesData[datesData.length - 1]; // default to most recent year
+
+        loadLayer();
+      } catch (err) {
+        status.textContent = "Error al cargar fechas";
+        console.error(err);
+      }
+    }
+
+    // Fetch tile URL from the server and render it on the map
+    async function loadLayer() {
+      const status = document.getElementById("status");
+      status.textContent = "Cargando capa…";
+      const year = document.getElementById("yearSelect").value;
+      const band = document.getElementById("bandSelect").value;
+
+      try {
+        const res = await fetch(`${API}?year=${year}&band=${band}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+
+        if (geeLayer) { map.removeLayer(geeLayer); geeLayer = null; }
+
+        geeLayer = L.tileLayer(data.url, {
+          opacity: 0.85,
+          maxZoom: 19,
+          tileSize: 256,
+        }).addTo(map);
+
+        map.setView([data.center[1], data.center[0]], data.zoom);
+        status.textContent = `${data.band} · ${data.year}`;
+      } catch (err) {
+        status.textContent = "Error al cargar";
+        console.error(err);
+      }
+    }
+
+    document.getElementById("yearSelect").addEventListener("change", loadLayer);
+    document.getElementById("bandSelect").addEventListener("change", loadLayer);
+
+    initDates();
+  </script>
+</body>
+</html>
